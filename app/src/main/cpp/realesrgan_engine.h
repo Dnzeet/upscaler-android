@@ -43,6 +43,12 @@ public:
 
     static bool isVulkanAvailable();
     static std::string getGpuName();
+    static std::string runSingleTileDiagnostic(
+        const std::string& paramPath,
+        const std::string& binPath,
+        int tileSize,
+        bool useFp16
+    );
 
 private:
     std::unique_ptr<ncnn::Net> net_;

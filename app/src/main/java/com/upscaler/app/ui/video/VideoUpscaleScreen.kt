@@ -84,7 +84,10 @@ fun VideoUpscaleScreen(modifier: Modifier = Modifier) {
     var testAfterBmp by remember { mutableStateOf<Bitmap?>(null) }
     var testError by remember { mutableStateOf<String?>(null) }
 
-    val isBusy = serviceState.isRunning || isTestingFrame
+    var isRunningDiagnostic by remember { mutableStateOf(false) }
+    var diagnosticResults by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    val isBusy = serviceState.isRunning || isTestingFrame || isRunningDiagnostic
 
     val pickVideoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -392,6 +395,68 @@ fun VideoUpscaleScreen(modifier: Modifier = Modifier) {
                     Icon(Icons.Default.Close, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
                     Text("Batal")
+                }
+            }
+        }
+
+        // Diagnostik Vulkan button & results
+        OutlinedButton(
+            onClick = {
+                isRunningDiagnostic = true
+                diagnosticResults = listOf("Menjalankan diagnostik 1 tile (${selectedModel.displayName} ${selectedScale}x)...")
+                scope.launch {
+                    val tiles = listOf(64, 128, 256)
+                    val fp16Modes = listOf(false, true)
+                    val results = mutableListOf<String>()
+                    var anySuccess = false
+                    for (t in tiles) {
+                        for (fp16 in fp16Modes) {
+                            val label = "Tile ${t}px | fp16=${if (fp16) "ON" else "OFF"}"
+                            val res = withContext(Dispatchers.Default) {
+                                NativeUpscaler.runSingleTileDiagnostic(
+                                    context = context,
+                                    model = selectedModel,
+                                    targetScale = selectedScale,
+                                    tileSize = t,
+                                    useFp16 = fp16
+                                )
+                            }
+                            if (res.startsWith("OK")) anySuccess = true
+                            results.add("$label → $res")
+                            diagnosticResults = results.toList()
+                        }
+                    }
+                    if (!anySuccess) {
+                        results.add("Kesimpulan: Semua kombinasi Vulkan gagal di GPU ini.")
+                        diagnosticResults = results.toList()
+                    }
+                    isRunningDiagnostic = false
+                }
+            },
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (isRunningDiagnostic) "Menjalankan Diagnostik Vulkan..." else "Diagnostik Vulkan (Tile 64/128/256 × FP16)")
+        }
+
+        if (diagnosticResults.isNotEmpty()) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Hasil Diagnostik Vulkan ($detectedGpuName)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    diagnosticResults.forEach { line ->
+                        Text(text = line, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }

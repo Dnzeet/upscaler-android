@@ -1,6 +1,7 @@
 #include "realesrgan_engine.h"
 
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 #include <vector>
 #include "gpu.h"
@@ -40,6 +41,65 @@ std::string RealEsrganEngine::getGpuName() {
         return "CPU Only";
     }
     return ncnn::get_gpu_info(0).device_name();
+}
+
+std::string RealEsrganEngine::runSingleTileDiagnostic(
+    const std::string& paramPath,
+    const std::string& binPath,
+    int tileSize,
+    bool useFp16
+) {
+    ensureGpuInitialized();
+    const int gpuCount = ncnn::get_gpu_count();
+    if (gpuCount <= 0) {
+        return "GAGAL (get_gpu_count=" + std::to_string(gpuCount) + ")";
+    }
+
+    ncnn::Net net;
+    net.opt.use_vulkan_compute = true;
+    net.opt.use_fp16_packed = useFp16;
+    net.opt.use_fp16_storage = useFp16;
+    net.opt.use_fp16_arithmetic = useFp16;
+    net.opt.use_int8_storage = false;
+    net.opt.use_subgroup_vote = false;
+    net.set_vulkan_device(0);
+
+    const int pRet = net.load_param(paramPath.c_str());
+    if (pRet != 0) {
+        return "GAGAL (load_param ret=" + std::to_string(pRet) + ")";
+    }
+    const int mRet = net.load_model(binPath.c_str());
+    if (mRet != 0) {
+        return "GAGAL (load_model ret=" + std::to_string(mRet) + ")";
+    }
+
+    const auto& inIndexes = net.input_indexes();
+    const auto& outIndexes = net.output_indexes();
+    if (inIndexes.empty() || outIndexes.empty()) {
+        return "GAGAL (no input/output blobs)";
+    }
+
+    std::vector<uint8_t> dummyRgba(static_cast<size_t>(tileSize) * tileSize * 4, 128);
+    ncnn::Mat in = ncnn::Mat::from_pixels(dummyRgba.data(), ncnn::Mat::PIXEL_RGBA2RGB, tileSize, tileSize);
+    const float normVals[3] = {1.0f / 255.0f, 1.0f / 255.0f, 1.0f / 255.0f};
+    in.substract_mean_normalize(nullptr, normVals);
+
+    const auto t0 = std::chrono::steady_clock::now();
+    ncnn::Mat out;
+    ncnn::Extractor ex = net.create_extractor();
+    const int inRet = ex.input(inIndexes[0], in);
+    const int outRet = (inRet == 0) ? ex.extract(outIndexes[0], out) : inRet;
+    const auto t1 = std::chrono::steady_clock::now();
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
+
+    if (outRet != 0 || out.empty()) {
+        return "GAGAL (inRet=" + std::to_string(inRet) +
+               ", outRet=" + std::to_string(outRet) +
+               ", empty=" + std::to_string(out.empty() ? 1 : 0) +
+               ", " + std::to_string(ms) + " ms)";
+    }
+    return "OK (" + std::to_string(ms) + " ms, out=" +
+           std::to_string(out.w) + "x" + std::to_string(out.h) + ")";
 }
 
 bool RealEsrganEngine::loadModel(

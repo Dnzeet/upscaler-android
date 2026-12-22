@@ -91,6 +91,8 @@ fun PhotoUpscaleScreen(modifier: Modifier = Modifier) {
     var progressFraction by remember { mutableFloatStateOf(0f) }
     var progressText by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var activeModeText by remember { mutableStateOf<String?>(null) }
+    var vulkanErrorText by remember { mutableStateOf<String?>(null) }
 
     val pickPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -156,9 +158,16 @@ fun PhotoUpscaleScreen(modifier: Modifier = Modifier) {
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Engine: NCNN Real-ESRGAN (100% Offline)",
+                        text = activeModeText ?: "Engine: NCNN Real-ESRGAN (100% Offline)",
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (!vulkanErrorText.isNullOrBlank()) {
+                        Text(
+                            text = "Error Vulkan: $vulkanErrorText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
                 if (vulkanAvailable) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -343,6 +352,8 @@ fun PhotoUpscaleScreen(modifier: Modifier = Modifier) {
                                 }
                             }
                             isProcessing = false
+                            activeModeText = if (NativeUpscaler.isUsingVulkan()) "Mode aktif: Vulkan GPU" else "Mode aktif: CPU (Fallback)"
+                            vulkanErrorText = NativeUpscaler.getVulkanErrorReason().ifBlank { null }
                             outcome.onSuccess { outBmp ->
                                 resultBitmap?.recycle()
                                 resultBitmap = outBmp

@@ -27,6 +27,12 @@ object NativeUpscaler {
     private external fun nativeGetGpuName(): String
     private external fun nativeGetVulkanFallbackReason(): String
     private external fun nativeGetLastError(): String
+    private external fun nativeRunSingleTileDiagnostic(
+        paramPath: String,
+        binPath: String,
+        tileSize: Int,
+        useFp16: Boolean
+    ): String
     private external fun nativeCancel()
     private external fun nativeLoadModel(
         paramPath: String,
@@ -106,6 +112,23 @@ object NativeUpscaler {
     fun getGpuName(): String = nativeGetGpuName()
 
     fun getVulkanErrorReason(): String = lastVulkanError.ifBlank { nativeGetVulkanFallbackReason() }
+
+    fun runSingleTileDiagnostic(
+        context: Context,
+        model: UpscaleModel,
+        targetScale: Int,
+        tileSize: Int,
+        useFp16: Boolean
+    ): String {
+        val paramFile = extractAssetIfNeeded(context, model.paramAssetPath(targetScale))
+        val binFile = extractAssetIfNeeded(context, model.binAssetPath(targetScale))
+        return nativeRunSingleTileDiagnostic(
+            paramFile.absolutePath,
+            binFile.absolutePath,
+            tileSize,
+            useFp16
+        )
+    }
 
     fun getLastError(): String = nativeGetLastError()
 

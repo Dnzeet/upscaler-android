@@ -46,6 +46,25 @@ Java_com_upscaler_app_engine_NativeUpscaler_nativeGetVulkanFallbackReason(JNIEnv
 }
 
 JNIEXPORT jstring JNICALL
+Java_com_upscaler_app_engine_NativeUpscaler_nativeRunSingleTileDiagnostic(
+    JNIEnv* env,
+    jobject,
+    jstring paramPath,
+    jstring binPath,
+    jint tileSize,
+    jboolean useFp16
+) {
+    std::lock_guard<std::mutex> lock(gEngineMutex);
+    const std::string res = RealEsrganEngine::runSingleTileDiagnostic(
+        jstringToString(env, paramPath),
+        jstringToString(env, binPath),
+        tileSize,
+        useFp16 == JNI_TRUE
+    );
+    return env->NewStringUTF(res.c_str());
+}
+
+JNIEXPORT jstring JNICALL
 Java_com_upscaler_app_engine_NativeUpscaler_nativeGetLastError(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(gEngineMutex);
     return env->NewStringUTF(gLastError.c_str());
