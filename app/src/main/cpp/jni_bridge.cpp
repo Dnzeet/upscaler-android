@@ -40,6 +40,12 @@ Java_com_upscaler_app_engine_NativeUpscaler_nativeIsUsingVulkan(JNIEnv*, jobject
 }
 
 JNIEXPORT jstring JNICALL
+Java_com_upscaler_app_engine_NativeUpscaler_nativeGetVulkanFallbackReason(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(gEngineMutex);
+    return env->NewStringUTF(gEngine ? gEngine->getVulkanFallbackReason().c_str() : "");
+}
+
+JNIEXPORT jstring JNICALL
 Java_com_upscaler_app_engine_NativeUpscaler_nativeGetLastError(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(gEngineMutex);
     return env->NewStringUTF(gLastError.c_str());

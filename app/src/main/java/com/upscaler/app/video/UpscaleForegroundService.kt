@@ -32,7 +32,7 @@ data class VideoUpscaleUiState(
     val progressFraction: Float = 0f,
     val processedFrames: Int = 0,
     val estimatedTotalFrames: Int = 0,
-    val etaSeconds: Long = 0L,
+    val etaSeconds: Long = -1L,
     val statusText: String = "",
     val decodeMs: Long = 0L,
     val colorConvertMs: Long = 0L,
@@ -40,6 +40,7 @@ data class VideoUpscaleUiState(
     val encodeMs: Long = 0L,
     val usingVulkan: Boolean? = null,
     val gpuName: String = "",
+    val vulkanError: String = "",
     val savedUri: Uri? = null,
     val error: String? = null
 )
@@ -114,7 +115,8 @@ class UpscaleForegroundService : Service() {
                             inferenceMs = progress.inferenceMs,
                             encodeMs = progress.encodeMs,
                             usingVulkan = progress.usingVulkan,
-                            gpuName = progress.gpuName
+                            gpuName = progress.gpuName,
+                            vulkanError = progress.vulkanError
                         )
                         updateNotification(pct, text)
                     }
@@ -260,6 +262,7 @@ class UpscaleForegroundService : Service() {
         }
 
         fun formatEta(seconds: Long): String {
+            if (seconds < 0L) return "menghitung..."
             val m = seconds / 60
             val s = seconds % 60
             return "%02d:%02d".format(m, s)

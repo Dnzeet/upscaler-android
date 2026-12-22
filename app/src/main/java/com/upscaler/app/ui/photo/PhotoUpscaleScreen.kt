@@ -166,7 +166,12 @@ fun PhotoUpscaleScreen(modifier: Modifier = Modifier) {
                         Spacer(Modifier.width(6.dp))
                         Switch(
                             checked = useVulkan,
-                            onCheckedChange = { if (!isProcessing) useVulkan = it },
+                            onCheckedChange = {
+                                if (!isProcessing) {
+                                    useVulkan = it
+                                    if (it) NativeUpscaler.resetVulkanFailure()
+                                }
+                            },
                             enabled = !isProcessing
                         )
                     }

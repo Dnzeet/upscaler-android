@@ -36,7 +36,8 @@ data class VideoProgress(
     val inferenceMs: Long,
     val encodeMs: Long,
     val usingVulkan: Boolean,
-    val gpuName: String
+    val gpuName: String,
+    val vulkanError: String
 )
 
 object VideoProcessor {
@@ -372,9 +373,9 @@ object VideoProcessor {
                                     } else {
                                         (processedFrames.toFloat() / estimatedTotalFrames).coerceIn(0f, 1f)
                                     }
-                                    val etaSec = if (progress > 0.01f) {
+                                    val etaSec = if (processedFrames >= 2 && progress > 0.01f) {
                                         (((elapsedMs / progress) - elapsedMs) / 1000.0).roundToLong().coerceAtLeast(0L)
-                                    } else 0L
+                                    } else -1L
 
                                     onProgress(
                                         VideoProgress(
@@ -387,7 +388,8 @@ object VideoProcessor {
                                             inferenceMs = infMs,
                                             encodeMs = encMs.coerceAtLeast(0L),
                                             usingVulkan = NativeUpscaler.isUsingVulkan(),
-                                            gpuName = gpuName
+                                            gpuName = gpuName,
+                                            vulkanError = NativeUpscaler.getVulkanErrorReason()
                                         )
                                     )
                                     continue

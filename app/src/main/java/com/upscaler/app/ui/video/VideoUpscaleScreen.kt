@@ -136,6 +136,13 @@ fun VideoUpscaleScreen(modifier: Modifier = Modifier) {
                     null -> if (useVulkan && vulkanAvailable) "Mode dipilih: Vulkan GPU" else "Mode dipilih: CPU"
                 }
                 Text(text = activeMode, style = MaterialTheme.typography.bodySmall)
+                if (serviceState.vulkanError.isNotBlank()) {
+                    Text(
+                        text = "Error Vulkan: ${serviceState.vulkanError}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
         OutlinedButton(
@@ -246,7 +253,12 @@ fun VideoUpscaleScreen(modifier: Modifier = Modifier) {
                 Text("Gunakan akselerasi Vulkan GPU", style = MaterialTheme.typography.bodyMedium)
                 Switch(
                     checked = useVulkan,
-                    onCheckedChange = { if (!isBusy) useVulkan = it },
+                    onCheckedChange = {
+                        if (!isBusy) {
+                            useVulkan = it
+                            if (it) NativeUpscaler.resetVulkanFailure()
+                        }
+                    },
                     enabled = !isBusy
                 )
             }

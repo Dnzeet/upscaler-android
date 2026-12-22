@@ -70,24 +70,31 @@ bool RealEsrganEngine::loadModel(
 
         const int pRet = net->load_param(paramPath.c_str());
         if (pRet != 0) {
-            err = "Failed to load param (" + std::to_string(pRet) + "): " + paramPath;
+            err = (vulkanReady ? "Vulkan" : "CPU") + std::string(" load_param ret=") + std::to_string(pRet);
             return nullptr;
         }
         const int mRet = net->load_model(binPath.c_str());
         if (mRet != 0) {
-            err = "Failed to load bin (" + std::to_string(mRet) + "): " + binPath;
+            err = (vulkanReady ? "Vulkan" : "CPU") + std::string(" load_model ret=") + std::to_string(mRet);
             return nullptr;
         }
         return net;
     };
 
     std::string err;
-    bool actualVulkan = useVulkan && ncnn::get_gpu_count() > 0;
+    const int gpuCount = ncnn::get_gpu_count();
+    bool actualVulkan = useVulkan && gpuCount > 0;
+    if (useVulkan && gpuCount <= 0) {
+        vulkanFallbackReason_ = "ncnn::get_gpu_count() == " + std::to_string(gpuCount);
+    }
     auto net = tryLoad(actualVulkan, err);
     if (!net && actualVulkan) {
+        vulkanFallbackReason_ = err;
         // Fallback to CPU if Vulkan model upload fails
         actualVulkan = false;
         net = tryLoad(false, err);
+    } else if (net && actualVulkan) {
+        vulkanFallbackReason_.clear();
     }
     if (!net) {
         errorOut = err;
@@ -186,8 +193,11 @@ bool RealEsrganEngine::upscaleRgba(
                 const int inRet = ex.input(inputIndex_, in);
                 const int outRet = (inRet == 0) ? ex.extract(outputIndex_, out) : inRet;
                 if (outRet != 0 || out.empty()) {
-                    errorOut = "NCNN inference failed on tile (ret=" + std::to_string(outRet) +
-                               ", vulkan=" + std::to_string(usingVulkan_ ? 1 : 0) + ")";
+                    errorOut = std::string(usingVulkan_ ? "Vulkan" : "CPU") +
+                               " inference failed (inRet=" + std::to_string(inRet) +
+                               ", outRet=" + std::to_string(outRet) +
+                               ", empty=" + std::to_string(out.empty() ? 1 : 0) +
+                               ", tile=" + std::to_string(pw) + "x" + std::to_string(ph) + ")";
                     return false;
                 }
             }

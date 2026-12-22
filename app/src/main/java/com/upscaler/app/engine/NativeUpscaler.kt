@@ -17,10 +17,15 @@ object NativeUpscaler {
     }
 
     private var loadedKey: String? = null
+    @Volatile
+    private var vulkanFailedForSession: Boolean = false
+    @Volatile
+    private var lastVulkanError: String = ""
 
     private external fun nativeIsVulkanAvailable(): Boolean
     private external fun nativeIsUsingVulkan(): Boolean
     private external fun nativeGetGpuName(): String
+    private external fun nativeGetVulkanFallbackReason(): String
     private external fun nativeGetLastError(): String
     private external fun nativeCancel()
     private external fun nativeLoadModel(
@@ -100,7 +105,14 @@ object NativeUpscaler {
 
     fun getGpuName(): String = nativeGetGpuName()
 
+    fun getVulkanErrorReason(): String = lastVulkanError.ifBlank { nativeGetVulkanFallbackReason() }
+
     fun getLastError(): String = nativeGetLastError()
+
+    fun resetVulkanFailure() {
+        vulkanFailedForSession = false
+        lastVulkanError = ""
+    }
 
     fun cancel() {
         nativeCancel()
@@ -132,10 +144,11 @@ object NativeUpscaler {
         targetScale: Int,
         useVulkan: Boolean
     ): Result<Unit> {
+        val effectiveVulkan = useVulkan && !vulkanFailedForSession
         val paramAsset = model.paramAssetPath(targetScale)
         val binAsset = model.binAssetPath(targetScale)
         val nativeScale = model.nativeModelScale(targetScale)
-        val key = "$paramAsset|$binAsset|$nativeScale|$useVulkan"
+        val key = "$paramAsset|$binAsset|$nativeScale|$effectiveVulkan"
         if (loadedKey == key) {
             return Result.success(Unit)
         }
@@ -145,10 +158,17 @@ object NativeUpscaler {
             paramFile.absolutePath,
             binFile.absolutePath,
             nativeScale,
-            useVulkan
+            effectiveVulkan
         )
         return if (ok) {
-            loadedKey = key
+            if (effectiveVulkan && !nativeIsUsingVulkan()) {
+                vulkanFailedForSession = true
+                lastVulkanError = nativeGetVulkanFallbackReason()
+                val cpuKey = "$paramAsset|$binAsset|$nativeScale|false"
+                loadedKey = cpuKey
+            } else {
+                loadedKey = key
+            }
             Result.success(Unit)
         } else {
             loadedKey = null
@@ -165,7 +185,8 @@ object NativeUpscaler {
         useVulkan: Boolean,
         onProgress: (completedTiles: Int, totalTiles: Int) -> Unit
     ): Result<Bitmap> {
-        var loadResult = ensureModelLoaded(context, model, targetScale, useVulkan)
+        val effectiveVulkan = useVulkan && !vulkanFailedForSession
+        var loadResult = ensureModelLoaded(context, model, targetScale, effectiveVulkan)
         if (loadResult.isFailure) {
             return Result.failure(loadResult.exceptionOrNull()!!)
         }
@@ -193,8 +214,10 @@ object NativeUpscaler {
             callback
         )
 
-        // If Vulkan inference failed (e.g. Adreno driver timeout), automatically retry on CPU
-        if (!ok && useVulkan && !nativeGetLastError().contains("Cancelled", ignoreCase = true)) {
+        // If Vulkan inference failed, record exact error, disable Vulkan for this session, and retry on CPU once
+        if (!ok && effectiveVulkan && !nativeGetLastError().contains("Cancelled", ignoreCase = true)) {
+            lastVulkanError = nativeGetLastError()
+            vulkanFailedForSession = true
             loadedKey = null
             loadResult = ensureModelLoaded(context, model, targetScale, false)
             if (loadResult.isSuccess) {

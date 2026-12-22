@@ -39,6 +39,7 @@ public:
     int getModelScale() const { return modelScale_; }
     bool isUsingVulkan() const { return usingVulkan_; }
     bool isLoaded() const { return loaded_; }
+    const std::string& getVulkanFallbackReason() const { return vulkanFallbackReason_; }
 
     static bool isVulkanAvailable();
     static std::string getGpuName();
@@ -50,4 +51,5 @@ private:
     int outputIndex_ = 0;
     bool usingVulkan_ = false;
     bool loaded_ = false;
+    std::string vulkanFallbackReason_;
 };
