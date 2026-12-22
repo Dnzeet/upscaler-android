@@ -1,10 +1,20 @@
 #include "realesrgan_engine.h"
 
 #include <algorithm>
-#include <cmath>
+#include <mutex>
 #include <vector>
 #include "gpu.h"
 #include "mat.h"
+
+namespace {
+std::once_flag gGpuInitOnce;
+
+void ensureGpuInitialized() {
+    std::call_once(gGpuInitOnce, []() {
+        ncnn::create_gpu_instance();
+    });
+}
+} // namespace
 
 RealEsrganEngine::~RealEsrganEngine() {
     unload();
@@ -20,10 +30,12 @@ void RealEsrganEngine::unload() {
 }
 
 bool RealEsrganEngine::isVulkanAvailable() {
+    ensureGpuInitialized();
     return ncnn::get_gpu_count() > 0;
 }
 
 std::string RealEsrganEngine::getGpuName() {
+    ensureGpuInitialized();
     if (ncnn::get_gpu_count() <= 0) {
         return "CPU Only";
     }
@@ -31,7 +43,6 @@ std::string RealEsrganEngine::getGpuName() {
 }
 
 bool RealEsrganEngine::loadModel(
-    AAssetManager* assetManager,
     const std::string& paramPath,
     const std::string& binPath,
     int modelScale,
@@ -39,27 +50,47 @@ bool RealEsrganEngine::loadModel(
     std::string& errorOut
 ) {
     unload();
+    ensureGpuInitialized();
 
-    if (!assetManager) {
-        errorOut = "AssetManager is null";
-        return false;
+    auto tryLoad = [&](bool enableVulkan, std::string& err) -> std::unique_ptr<ncnn::Net> {
+        auto net = std::make_unique<ncnn::Net>();
+        const bool vulkanReady = enableVulkan && ncnn::get_gpu_count() > 0;
+        net->opt.use_vulkan_compute = vulkanReady;
+        // Disable fp16/subgroup optimizations to avoid Adreno Vulkan driver crashes
+        net->opt.use_fp16_packed = false;
+        net->opt.use_fp16_storage = false;
+        net->opt.use_fp16_arithmetic = false;
+        net->opt.use_int8_storage = false;
+        net->opt.use_subgroup_ops = false;
+        net->opt.num_threads = 4;
+
+        if (vulkanReady) {
+            net->set_vulkan_device(0);
+        }
+
+        const int pRet = net->load_param(paramPath.c_str());
+        if (pRet != 0) {
+            err = "Failed to load param (" + std::to_string(pRet) + "): " + paramPath;
+            return nullptr;
+        }
+        const int mRet = net->load_model(binPath.c_str());
+        if (mRet != 0) {
+            err = "Failed to load bin (" + std::to_string(mRet) + "): " + binPath;
+            return nullptr;
+        }
+        return net;
+    };
+
+    std::string err;
+    bool actualVulkan = useVulkan && ncnn::get_gpu_count() > 0;
+    auto net = tryLoad(actualVulkan, err);
+    if (!net && actualVulkan) {
+        // Fallback to CPU if Vulkan model upload fails
+        actualVulkan = false;
+        net = tryLoad(false, err);
     }
-
-    auto net = std::make_unique<ncnn::Net>();
-    const bool vulkanReady = useVulkan && ncnn::get_gpu_count() > 0;
-    net->opt.use_vulkan_compute = vulkanReady;
-    net->opt.use_fp16_packed = true;
-    net->opt.use_fp16_storage = true;
-    net->opt.use_fp16_arithmetic = true;
-    net->opt.use_int8_storage = false;
-    net->opt.num_threads = 4;
-
-    if (net->load_param(assetManager, paramPath.c_str()) != 0) {
-        errorOut = "Failed to load param: " + paramPath;
-        return false;
-    }
-    if (net->load_model(assetManager, binPath.c_str()) != 0) {
-        errorOut = "Failed to load bin: " + binPath;
+    if (!net) {
+        errorOut = err;
         return false;
     }
 
@@ -73,7 +104,7 @@ bool RealEsrganEngine::loadModel(
     inputIndex_ = inIndexes[0];
     outputIndex_ = outIndexes[0];
     modelScale_ = modelScale;
-    usingVulkan_ = vulkanReady;
+    usingVulkan_ = actualVulkan;
     net_ = std::move(net);
     loaded_ = true;
     return true;
@@ -152,9 +183,11 @@ bool RealEsrganEngine::upscaleRgba(
             ncnn::Mat out;
             {
                 ncnn::Extractor ex = net_->create_extractor();
-                ex.input(inputIndex_, in);
-                if (ex.extract(outputIndex_, out) != 0 || out.empty()) {
-                    errorOut = "NCNN inference failed on tile";
+                const int inRet = ex.input(inputIndex_, in);
+                const int outRet = (inRet == 0) ? ex.extract(outputIndex_, out) : inRet;
+                if (outRet != 0 || out.empty()) {
+                    errorOut = "NCNN inference failed on tile (ret=" + std::to_string(outRet) +
+                               ", vulkan=" + std::to_string(usingVulkan_ ? 1 : 0) + ")";
                     return false;
                 }
             }

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <android/asset_manager.h>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -14,7 +13,6 @@ public:
     ~RealEsrganEngine();
 
     bool loadModel(
-        AAssetManager* assetManager,
         const std::string& paramPath,
         const std::string& binPath,
         int modelScale,

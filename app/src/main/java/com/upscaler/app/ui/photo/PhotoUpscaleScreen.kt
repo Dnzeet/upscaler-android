@@ -84,7 +84,7 @@ fun PhotoUpscaleScreen(modifier: Modifier = Modifier) {
     var resultBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var selectedModel by remember { mutableStateOf(UpscaleModel.REALESRGAN_X4PLUS) }
     var selectedScale by remember { mutableIntStateOf(4) }
-    var tileSize by remember { mutableIntStateOf(256) }
+    var tileSize by remember { mutableIntStateOf(128) }
     var useVulkan by remember { mutableStateOf(vulkanAvailable) }
 
     var isProcessing by remember { mutableStateOf(false) }

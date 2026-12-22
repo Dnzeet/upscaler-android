@@ -75,7 +75,7 @@ fun VideoUpscaleScreen(modifier: Modifier = Modifier) {
     var metadata by remember { mutableStateOf<VideoMetadata?>(null) }
     var selectedModel by remember { mutableStateOf(UpscaleModel.REALESR_ANIMEVIDEOV3) }
     var selectedScale by remember { mutableIntStateOf(2) }
-    var tileSize by remember { mutableIntStateOf(256) }
+    var tileSize by remember { mutableIntStateOf(128) }
     var useVulkan by remember { mutableStateOf(vulkanAvailable) }
 
     var isTestingFrame by remember { mutableStateOf(false) }

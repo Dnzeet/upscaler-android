@@ -1,10 +1,10 @@
 package com.upscaler.app.engine
 
 import android.content.Context
-import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.media.Image
 import com.upscaler.app.data.UpscaleModel
+import java.io.File
 import java.nio.ByteBuffer
 
 fun interface TileProgressCallback {
@@ -23,7 +23,6 @@ object NativeUpscaler {
     private external fun nativeGetLastError(): String
     private external fun nativeCancel()
     private external fun nativeLoadModel(
-        assetManager: AssetManager,
         paramPath: String,
         binPath: String,
         modelScale: Int,
@@ -109,6 +108,20 @@ object NativeUpscaler {
         nativeUnloadModel()
     }
 
+    private fun extractAssetIfNeeded(context: Context, assetPath: String): File {
+        val outFile = File(context.filesDir, assetPath)
+        outFile.parentFile?.mkdirs()
+        if (outFile.exists() && outFile.length() > 0L) {
+            return outFile
+        }
+        context.assets.open(assetPath).use { input ->
+            outFile.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+        return outFile
+    }
+
     @Synchronized
     fun ensureModelLoaded(
         context: Context,
@@ -116,17 +129,18 @@ object NativeUpscaler {
         targetScale: Int,
         useVulkan: Boolean
     ): Result<Unit> {
-        val paramPath = model.paramAssetPath(targetScale)
-        val binPath = model.binAssetPath(targetScale)
+        val paramAsset = model.paramAssetPath(targetScale)
+        val binAsset = model.binAssetPath(targetScale)
         val nativeScale = model.nativeModelScale(targetScale)
-        val key = "$paramPath|$binPath|$nativeScale|$useVulkan"
+        val key = "$paramAsset|$binAsset|$nativeScale|$useVulkan"
         if (loadedKey == key) {
             return Result.success(Unit)
         }
+        val paramFile = extractAssetIfNeeded(context, paramAsset)
+        val binFile = extractAssetIfNeeded(context, binAsset)
         val ok = nativeLoadModel(
-            context.assets,
-            paramPath,
-            binPath,
+            paramFile.absolutePath,
+            binFile.absolutePath,
             nativeScale,
             useVulkan
         )
@@ -148,7 +162,7 @@ object NativeUpscaler {
         useVulkan: Boolean,
         onProgress: (completedTiles: Int, totalTiles: Int) -> Unit
     ): Result<Bitmap> {
-        val loadResult = ensureModelLoaded(context, model, targetScale, useVulkan)
+        var loadResult = ensureModelLoaded(context, model, targetScale, useVulkan)
         if (loadResult.isFailure) {
             return Result.failure(loadResult.exceptionOrNull()!!)
         }
@@ -168,13 +182,28 @@ object NativeUpscaler {
             onProgress(done, total)
         }
 
-        val ok = nativeUpscaleBitmap(
+        var ok = nativeUpscaleBitmap(
             argbSrc,
             nativeOut,
             tileSize,
             10,
             callback
         )
+
+        // If Vulkan inference failed (e.g. Adreno driver timeout), automatically retry on CPU
+        if (!ok && useVulkan && !nativeGetLastError().contains("Cancelled", ignoreCase = true)) {
+            loadedKey = null
+            loadResult = ensureModelLoaded(context, model, targetScale, false)
+            if (loadResult.isSuccess) {
+                ok = nativeUpscaleBitmap(
+                    argbSrc,
+                    nativeOut,
+                    tileSize,
+                    10,
+                    callback
+                )
+            }
+        }
 
         if (argbSrc !== source) {
             argbSrc.recycle()

@@ -1,4 +1,3 @@
-#include <android/asset_manager_jni.h>
 #include <android/bitmap.h>
 #include <jni.h>
 #include <atomic>
@@ -49,7 +48,6 @@ JNIEXPORT jboolean JNICALL
 Java_com_upscaler_app_engine_NativeUpscaler_nativeLoadModel(
     JNIEnv* env,
     jobject,
-    jobject assetManager,
     jstring paramPath,
     jstring binPath,
     jint modelScale,
@@ -59,10 +57,8 @@ Java_com_upscaler_app_engine_NativeUpscaler_nativeLoadModel(
     if (!gEngine) {
         gEngine = std::make_unique<RealEsrganEngine>();
     }
-    AAssetManager* mgr = AAssetManager_fromJava(env, assetManager);
     std::string err;
     const bool ok = gEngine->loadModel(
-        mgr,
         jstringToString(env, paramPath),
         jstringToString(env, binPath),
         modelScale,
