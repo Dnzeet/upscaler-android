@@ -30,7 +30,13 @@ data class VideoProgress(
     val processedFrames: Int,
     val estimatedTotalFrames: Int,
     val progressFraction: Float,
-    val etaSeconds: Long
+    val etaSeconds: Long,
+    val decodeMs: Long,
+    val colorConvertMs: Long,
+    val inferenceMs: Long,
+    val encodeMs: Long,
+    val usingVulkan: Boolean,
+    val gpuName: String
 )
 
 object VideoProcessor {
@@ -193,6 +199,8 @@ object VideoProcessor {
             } else 1
             var processedFrames = 0
             val startTimeMs = System.currentTimeMillis()
+            val gpuName = NativeUpscaler.getGpuName()
+            var decodeAccumNs = 0L
 
             fun drainEncoder(endOfStream: Boolean) {
                 if (endOfStream) {
@@ -240,6 +248,7 @@ object VideoProcessor {
             while (!encoderDone && !cancelFlag.get()) {
                 // Feed decoder
                 if (!inputDone) {
+                    val tDec0 = System.nanoTime()
                     val inIdx = decoder.dequeueInputBuffer(10_000)
                     if (inIdx >= 0) {
                         val inBuf = decoder.getInputBuffer(inIdx)!!
@@ -255,11 +264,14 @@ object VideoProcessor {
                             videoExtractor.advance()
                         }
                     }
+                    decodeAccumNs += System.nanoTime() - tDec0
                 }
 
                 // Drain decoder -> Upscale -> Feed encoder
                 if (!decoderDone) {
+                    val tDecOut0 = System.nanoTime()
                     val outIdx = decoder.dequeueOutputBuffer(decInfo, 10_000)
+                    decodeAccumNs += System.nanoTime() - tDecOut0
                     when {
                         outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
@@ -267,11 +279,16 @@ object VideoProcessor {
                             val isEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                             val hasFrame = decInfo.size > 0
                             if (hasFrame && !cancelFlag.get()) {
+                                val tImg0 = System.nanoTime()
                                 val decImage = decoder.getOutputImage(outIdx)
+                                decodeAccumNs += System.nanoTime() - tImg0
                                 if (decImage != null) {
+                                    val tYuvToRgb0 = System.nanoTime()
                                     NativeUpscaler.yuv420ImageToBitmap(decImage, srcFrameBmp)
                                     decImage.close()
+                                    var colorNs = System.nanoTime() - tYuvToRgb0
 
+                                    val tInf0 = System.nanoTime()
                                     val upscaleRes = NativeUpscaler.upscaleBitmap(
                                         context = context,
                                         source = srcFrameBmp,
@@ -281,12 +298,14 @@ object VideoProcessor {
                                         useVulkan = useVulkan,
                                         onProgress = { _, _ -> }
                                     )
+                                    val infMs = (System.nanoTime() - tInf0) / 1_000_000L
 
                                     if (upscaleRes.isFailure) {
                                         decoder.releaseOutputBuffer(outIdx, false)
                                         return Result.failure(upscaleRes.exceptionOrNull()!!)
                                     }
 
+                                    val tScale0 = System.nanoTime()
                                     val upscaledBmp = upscaleRes.getOrThrow()
                                     val encInputBmp = if (upscaledBmp.width != outW || upscaledBmp.height != outH) {
                                         Bitmap.createScaledBitmap(upscaledBmp, outW, outH, true).also {
@@ -295,16 +314,21 @@ object VideoProcessor {
                                     } else {
                                         upscaledBmp
                                     }
+                                    colorNs += System.nanoTime() - tScale0
 
                                     // Feed into encoder
+                                    val tEnc0 = System.nanoTime()
+                                    var encDrainNs = 0L
                                     var queued = false
                                     while (!queued && !cancelFlag.get()) {
                                         val encInIdx = encoder.dequeueInputBuffer(10_000)
                                         if (encInIdx >= 0) {
                                             val encImage = encoder.getInputImage(encInIdx)
                                             if (encImage != null) {
+                                                val tRgbToYuv0 = System.nanoTime()
                                                 NativeUpscaler.bitmapToYuv420Image(encInputBmp, encImage)
                                                 encImage.close()
+                                                colorNs += System.nanoTime() - tRgbToYuv0
                                                 encoder.queueInputBuffer(
                                                     encInIdx, 0,
                                                     outW * outH * 3 / 2,
@@ -321,6 +345,25 @@ object VideoProcessor {
                                         }
                                     }
                                     encInputBmp.recycle()
+                                    encDrainNs = System.nanoTime() - tEnc0
+
+                                    val tRelease0 = System.nanoTime()
+                                    decoder.releaseOutputBuffer(outIdx, false)
+                                    val releaseNs = System.nanoTime() - tRelease0
+
+                                    val tDrain0 = System.nanoTime()
+                                    if (isEos) {
+                                        decoderDone = true
+                                        drainEncoder(true)
+                                    } else {
+                                        drainEncoder(false)
+                                    }
+                                    val drainNs = System.nanoTime() - tDrain0
+
+                                    val decMs = (decodeAccumNs + releaseNs) / 1_000_000L
+                                    decodeAccumNs = 0L
+                                    val colorMs = colorNs / 1_000_000L
+                                    val encMs = (encDrainNs + drainNs - colorNs.coerceAtMost(encDrainNs)) / 1_000_000L
 
                                     processedFrames++
                                     val elapsedMs = max(1L, System.currentTimeMillis() - startTimeMs)
@@ -338,9 +381,16 @@ object VideoProcessor {
                                             processedFrames = processedFrames,
                                             estimatedTotalFrames = max(processedFrames, estimatedTotalFrames),
                                             progressFraction = progress,
-                                            etaSeconds = etaSec
+                                            etaSeconds = etaSec,
+                                            decodeMs = decMs,
+                                            colorConvertMs = colorMs,
+                                            inferenceMs = infMs,
+                                            encodeMs = encMs.coerceAtLeast(0L),
+                                            usingVulkan = NativeUpscaler.isUsingVulkan(),
+                                            gpuName = gpuName
                                         )
                                     )
+                                    continue
                                 }
                             }
                             decoder.releaseOutputBuffer(outIdx, false)

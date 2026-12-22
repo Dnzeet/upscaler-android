@@ -33,6 +33,12 @@ Java_com_upscaler_app_engine_NativeUpscaler_nativeGetGpuName(JNIEnv* env, jobjec
     return env->NewStringUTF(RealEsrganEngine::getGpuName().c_str());
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_upscaler_app_engine_NativeUpscaler_nativeIsUsingVulkan(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(gEngineMutex);
+    return (gEngine && gEngine->isUsingVulkan()) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_upscaler_app_engine_NativeUpscaler_nativeGetLastError(JNIEnv* env, jobject) {
     std::lock_guard<std::mutex> lock(gEngineMutex);

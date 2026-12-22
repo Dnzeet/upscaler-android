@@ -34,6 +34,12 @@ data class VideoUpscaleUiState(
     val estimatedTotalFrames: Int = 0,
     val etaSeconds: Long = 0L,
     val statusText: String = "",
+    val decodeMs: Long = 0L,
+    val colorConvertMs: Long = 0L,
+    val inferenceMs: Long = 0L,
+    val encodeMs: Long = 0L,
+    val usingVulkan: Boolean? = null,
+    val gpuName: String = "",
     val savedUri: Uri? = null,
     val error: String? = null
 )
@@ -102,7 +108,13 @@ class UpscaleForegroundService : Service() {
                             processedFrames = progress.processedFrames,
                             estimatedTotalFrames = progress.estimatedTotalFrames,
                             etaSeconds = progress.etaSeconds,
-                            statusText = text
+                            statusText = text,
+                            decodeMs = progress.decodeMs,
+                            colorConvertMs = progress.colorConvertMs,
+                            inferenceMs = progress.inferenceMs,
+                            encodeMs = progress.encodeMs,
+                            usingVulkan = progress.usingVulkan,
+                            gpuName = progress.gpuName
                         )
                         updateNotification(pct, text)
                     }
@@ -111,14 +123,14 @@ class UpscaleForegroundService : Service() {
                         val saveRes = MediaSaver.saveVideoToGallery(applicationContext, file)
                         file.delete()
                         saveRes.onSuccess { savedUri ->
-                            _state.value = VideoUpscaleUiState(
+                            _state.value = _state.value.copy(
                                 isRunning = false,
                                 progressFraction = 1f,
                                 statusText = "Selesai! Disimpan ke Galeri (Movies/Upscaler)",
                                 savedUri = savedUri
                             )
                         }.onFailure { err ->
-                            _state.value = VideoUpscaleUiState(
+                            _state.value = _state.value.copy(
                                 isRunning = false,
                                 error = err.message ?: "Gagal menyimpan video ke Galeri"
                             )

@@ -71,6 +71,7 @@ fun VideoUpscaleScreen(modifier: Modifier = Modifier) {
     val serviceState by UpscaleForegroundService.state.collectAsState()
 
     val vulkanAvailable = remember { NativeUpscaler.isVulkanAvailable() }
+    val detectedGpuName = remember { NativeUpscaler.getGpuName() }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var metadata by remember { mutableStateOf<VideoMetadata?>(null) }
     var selectedModel by remember { mutableStateOf(UpscaleModel.REALESR_ANIMEVIDEOV3) }
@@ -115,6 +116,28 @@ fun VideoUpscaleScreen(modifier: Modifier = Modifier) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = if (vulkanAvailable) "GPU Terdeteksi: $detectedGpuName" else "GPU Terdeteksi: Tidak ada (CPU Only)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                val activeMode = when (serviceState.usingVulkan) {
+                    true -> "Mode aktif: Vulkan GPU"
+                    false -> "Mode aktif: CPU (Fallback)"
+                    null -> if (useVulkan && vulkanAvailable) "Mode dipilih: Vulkan GPU" else "Mode dipilih: CPU"
+                }
+                Text(text = activeMode, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         OutlinedButton(
             onClick = {
                 pickVideoLauncher.launch(
@@ -236,6 +259,34 @@ fun VideoUpscaleScreen(modifier: Modifier = Modifier) {
             )
             if (serviceState.statusText.isNotBlank()) {
                 Text(serviceState.statusText, style = MaterialTheme.typography.bodySmall)
+            }
+            if (serviceState.processedFrames > 0) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        val totalFrameMs = serviceState.decodeMs + serviceState.colorConvertMs +
+                            serviceState.inferenceMs + serviceState.encodeMs
+                        Text(
+                            text = "Waktu frame terakhir (${totalFrameMs} ms) • ${if (serviceState.usingVulkan == true) "Vulkan" else "CPU"}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Decode: ${serviceState.decodeMs} ms | Konversi warna: ${serviceState.colorConvertMs} ms",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            text = "Inferensi: ${serviceState.inferenceMs} ms | Encode: ${serviceState.encodeMs} ms",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
             }
         }
 

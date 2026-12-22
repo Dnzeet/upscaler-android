@@ -19,6 +19,7 @@ object NativeUpscaler {
     private var loadedKey: String? = null
 
     private external fun nativeIsVulkanAvailable(): Boolean
+    private external fun nativeIsUsingVulkan(): Boolean
     private external fun nativeGetGpuName(): String
     private external fun nativeGetLastError(): String
     private external fun nativeCancel()
@@ -94,6 +95,8 @@ object NativeUpscaler {
     }
 
     fun isVulkanAvailable(): Boolean = nativeIsVulkanAvailable()
+
+    fun isUsingVulkan(): Boolean = nativeIsUsingVulkan()
 
     fun getGpuName(): String = nativeGetGpuName()
 
