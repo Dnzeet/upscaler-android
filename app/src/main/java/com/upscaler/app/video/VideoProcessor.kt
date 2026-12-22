@@ -94,7 +94,6 @@ object VideoProcessor {
         var muxerStarted = false
 
         var srcFrameBmp: Bitmap? = null
-        var nativeOutBmp: Bitmap? = null
 
         return try {
             videoExtractor.setDataSource(context, inputUri, null)
@@ -188,7 +187,6 @@ object VideoProcessor {
             var encoderDone = false
 
             srcFrameBmp = Bitmap.createBitmap(srcW, srcH, Bitmap.Config.ARGB_8888)
-            nativeOutBmp = Bitmap.createBitmap(srcW * nativeScale, srcH * nativeScale, Bitmap.Config.ARGB_8888)
 
             val estimatedTotalFrames = if (durationUs > 0) {
                 max(1, ((durationUs / 1_000_000.0) * fps).roundToInt())
@@ -389,7 +387,6 @@ object VideoProcessor {
             Result.failure(t)
         } finally {
             srcFrameBmp?.recycle()
-            nativeOutBmp?.recycle()
             runCatching { decoder?.stop() }
             runCatching { decoder?.release() }
             runCatching { encoder?.stop() }

@@ -79,6 +79,9 @@ class UpscaleForegroundService : Service() {
                 acquireWakeLock()
 
                 serviceScope.launch {
+                    cacheDir.listFiles()
+                        ?.filter { it.name.startsWith("upscaled_video_") }
+                        ?.forEach { it.delete() }
                     val tempOut = File(cacheDir, "upscaled_video_${System.currentTimeMillis()}.mp4")
                     val res = VideoProcessor.processVideoStreaming(
                         context = applicationContext,
