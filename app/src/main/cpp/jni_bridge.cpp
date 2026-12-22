@@ -113,6 +113,13 @@ Java_com_upscaler_app_engine_NativeUpscaler_nativeUpscaleBitmap(
         return JNI_FALSE;
     }
 
+    const int scale = gEngine->getModelScale();
+    if (static_cast<int>(dstInfo.width) < static_cast<int>(srcInfo.width) * scale ||
+        static_cast<int>(dstInfo.height) < static_cast<int>(srcInfo.height) * scale) {
+        gLastError = "Destination bitmap is smaller than expected scaled dimensions";
+        return JNI_FALSE;
+    }
+
     void* srcPixels = nullptr;
     void* dstPixels = nullptr;
     if (AndroidBitmap_lockPixels(env, srcBitmap, &srcPixels) != ANDROID_BITMAP_RESULT_SUCCESS) {
@@ -156,6 +163,140 @@ Java_com_upscaler_app_engine_NativeUpscaler_nativeUpscaleBitmap(
 
     gLastError = err;
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_upscaler_app_engine_NativeUpscaler_nativeYuv420ToBitmap(
+    JNIEnv* env,
+    jobject,
+    jobject yBuffer,
+    jint yRowStride,
+    jobject uBuffer,
+    jobject vBuffer,
+    jint uvRowStride,
+    jint uvPixelStride,
+    jint width,
+    jint height,
+    jobject dstBitmap
+) {
+    auto* yPtr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(yBuffer));
+    auto* uPtr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(uBuffer));
+    auto* vPtr = static_cast<const uint8_t*>(env->GetDirectBufferAddress(vBuffer));
+    if (!yPtr || !uPtr || !vPtr) return JNI_FALSE;
+
+    AndroidBitmapInfo info{};
+    if (AndroidBitmap_getInfo(env, dstBitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        static_cast<int>(info.width) != width ||
+        static_cast<int>(info.height) != height) {
+        return JNI_FALSE;
+    }
+
+    void* dstPixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, dstBitmap, &dstPixels) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        return JNI_FALSE;
+    }
+
+    auto clampByte = [](int v) -> uint8_t {
+        return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
+    };
+
+    auto* dst = static_cast<uint8_t*>(dstPixels);
+    for (int j = 0; j < height; ++j) {
+        const uint8_t* yRow = yPtr + j * yRowStride;
+        const int uvRowIdx = j >> 1;
+        const uint8_t* uRow = uPtr + uvRowIdx * uvRowStride;
+        const uint8_t* vRow = vPtr + uvRowIdx * uvRowStride;
+        uint8_t* outRow = dst + j * info.stride;
+
+        for (int i = 0; i < width; ++i) {
+            const int yVal = (yRow[i] & 0xFF) - 16;
+            const int uvIdx = (i >> 1) * uvPixelStride;
+            const int uVal = (uRow[uvIdx] & 0xFF) - 128;
+            const int vVal = (vRow[uvIdx] & 0xFF) - 128;
+
+            const int y1192 = 1192 * (yVal < 0 ? 0 : yVal);
+            const int r = (y1192 + 1634 * vVal) >> 10;
+            const int g = (y1192 - 833 * vVal - 400 * uVal) >> 10;
+            const int b = (y1192 + 2066 * uVal) >> 10;
+
+            outRow[i * 4 + 0] = clampByte(r);
+            outRow[i * 4 + 1] = clampByte(g);
+            outRow[i * 4 + 2] = clampByte(b);
+            outRow[i * 4 + 3] = 255;
+        }
+    }
+
+    AndroidBitmap_unlockPixels(env, dstBitmap);
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_upscaler_app_engine_NativeUpscaler_nativeBitmapToYuv420(
+    JNIEnv* env,
+    jobject,
+    jobject srcBitmap,
+    jobject yBuffer,
+    jint yRowStride,
+    jobject uBuffer,
+    jint uRowStride,
+    jint uPixelStride,
+    jobject vBuffer,
+    jint vRowStride,
+    jint vPixelStride,
+    jint width,
+    jint height
+) {
+    auto* yPtr = static_cast<uint8_t*>(env->GetDirectBufferAddress(yBuffer));
+    auto* uPtr = static_cast<uint8_t*>(env->GetDirectBufferAddress(uBuffer));
+    auto* vPtr = static_cast<uint8_t*>(env->GetDirectBufferAddress(vBuffer));
+    if (!yPtr || !uPtr || !vPtr) return JNI_FALSE;
+
+    AndroidBitmapInfo info{};
+    if (AndroidBitmap_getInfo(env, srcBitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        static_cast<int>(info.width) != width ||
+        static_cast<int>(info.height) != height) {
+        return JNI_FALSE;
+    }
+
+    void* srcPixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, srcBitmap, &srcPixels) != ANDROID_BITMAP_RESULT_SUCCESS) {
+        return JNI_FALSE;
+    }
+
+    auto clampByte = [](int v) -> uint8_t {
+        return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
+    };
+
+    const auto* src = static_cast<const uint8_t*>(srcPixels);
+    for (int j = 0; j < height; ++j) {
+        const uint8_t* inRow = src + j * info.stride;
+        uint8_t* yRow = yPtr + j * yRowStride;
+        const bool sampleUvRow = (j & 1) == 0 && (j + 1 < height);
+        uint8_t* uRow = sampleUvRow ? (uPtr + (j >> 1) * uRowStride) : nullptr;
+        uint8_t* vRow = sampleUvRow ? (vPtr + (j >> 1) * vRowStride) : nullptr;
+
+        for (int i = 0; i < width; ++i) {
+            const int r = inRow[i * 4 + 0];
+            const int g = inRow[i * 4 + 1];
+            const int b = inRow[i * 4 + 2];
+
+            const int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+            yRow[i] = clampByte(y);
+
+            if (sampleUvRow && (i & 1) == 0 && (i + 1 < width)) {
+                const int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+                const int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+                const int uvIdx = i >> 1;
+                uRow[uvIdx * uPixelStride] = clampByte(u);
+                vRow[uvIdx * vPixelStride] = clampByte(v);
+            }
+        }
+    }
+
+    AndroidBitmap_unlockPixels(env, srcBitmap);
+    return JNI_TRUE;
 }
 
 } // extern "C"

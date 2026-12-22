@@ -3,7 +3,9 @@ package com.upscaler.app.engine
 import android.content.Context
 import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.media.Image
 import com.upscaler.app.data.UpscaleModel
+import java.nio.ByteBuffer
 
 fun interface TileProgressCallback {
     fun onProgress(completedTiles: Int, totalTiles: Int)
@@ -35,6 +37,62 @@ object NativeUpscaler {
         tilePad: Int,
         progressCallback: TileProgressCallback?
     ): Boolean
+    private external fun nativeYuv420ToBitmap(
+        yBuffer: ByteBuffer,
+        yRowStride: Int,
+        uBuffer: ByteBuffer,
+        vBuffer: ByteBuffer,
+        uvRowStride: Int,
+        uvPixelStride: Int,
+        width: Int,
+        height: Int,
+        dstBitmap: Bitmap
+    ): Boolean
+    private external fun nativeBitmapToYuv420(
+        srcBitmap: Bitmap,
+        yBuffer: ByteBuffer,
+        yRowStride: Int,
+        uBuffer: ByteBuffer,
+        uRowStride: Int,
+        uPixelStride: Int,
+        vBuffer: ByteBuffer,
+        vRowStride: Int,
+        vPixelStride: Int,
+        width: Int,
+        height: Int
+    ): Boolean
+
+    fun yuv420ImageToBitmap(image: Image, dstBitmap: Bitmap): Boolean {
+        val planes = image.planes
+        return nativeYuv420ToBitmap(
+            planes[0].buffer,
+            planes[0].rowStride,
+            planes[1].buffer,
+            planes[2].buffer,
+            planes[1].rowStride,
+            planes[1].pixelStride,
+            image.width,
+            image.height,
+            dstBitmap
+        )
+    }
+
+    fun bitmapToYuv420Image(srcBitmap: Bitmap, dstImage: Image): Boolean {
+        val planes = dstImage.planes
+        return nativeBitmapToYuv420(
+            srcBitmap,
+            planes[0].buffer,
+            planes[0].rowStride,
+            planes[1].buffer,
+            planes[1].rowStride,
+            planes[1].pixelStride,
+            planes[2].buffer,
+            planes[2].rowStride,
+            planes[2].pixelStride,
+            dstImage.width,
+            dstImage.height
+        )
+    }
 
     fun isVulkanAvailable(): Boolean = nativeIsVulkanAvailable()
 
