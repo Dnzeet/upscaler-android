@@ -61,7 +61,7 @@ bool RealEsrganEngine::loadModel(
         net->opt.use_fp16_storage = false;
         net->opt.use_fp16_arithmetic = false;
         net->opt.use_int8_storage = false;
-        net->opt.use_subgroup_ops = false;
+        net->opt.use_subgroup_vote = false;
         net->opt.num_threads = 4;
 
         if (vulkanReady) {
