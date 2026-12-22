@@ -28,12 +28,12 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
 
-      - name: Download NCNN Android Vulkan SDK (20261020)
+      - name: Download NCNN Android Vulkan SDK (20241226 - NDK r27)
         run: |
-          curl -fsSL -o /tmp/ncnn.zip "https://github.com/Tencent/ncnn/releases/download/20261020/ncnn-20261020-android-vulkan.zip"
+          curl -fsSL -o /tmp/ncnn.zip "https://github.com/Tencent/ncnn/releases/download/20241226/ncnn-20241226-android-vulkan.zip"
           unzip -q /tmp/ncnn.zip -d /tmp/ncnn_extract
           mkdir -p app/src/main/cpp/ncnn-android-vulkan
-          cp -r /tmp/ncnn_extract/ncnn-20261020-android-vulkan/* app/src/main/cpp/ncnn-android-vulkan/
+          cp -r /tmp/ncnn_extract/ncnn-20241226-android-vulkan/* app/src/main/cpp/ncnn-android-vulkan/
           rm -rf /tmp/ncnn.zip /tmp/ncnn_extract
 
       - name: Download Official Real-ESRGAN Models (v0.2.5.0)
