@@ -1,0 +1,1 @@
+-keep class com.upscaler.app.engine.** { *; }

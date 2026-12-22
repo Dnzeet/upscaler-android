@@ -1,0 +1,57 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK & CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+
+      - name: Download NCNN Android Vulkan SDK (20261020)
+        run: |
+          curl -fsSL -o /tmp/ncnn.zip "https://github.com/Tencent/ncnn/releases/download/20261020/ncnn-20261020-android-vulkan.zip"
+          unzip -q /tmp/ncnn.zip -d /tmp/ncnn_extract
+          mkdir -p app/src/main/cpp/ncnn-android-vulkan
+          cp -r /tmp/ncnn_extract/ncnn-20261020-android-vulkan/* app/src/main/cpp/ncnn-android-vulkan/
+          rm -rf /tmp/ncnn.zip /tmp/ncnn_extract
+
+      - name: Download Official Real-ESRGAN Models (v0.2.5.0)
+        run: |
+          curl -fsSL -o /tmp/realesrgan.zip "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip"
+          unzip -q /tmp/realesrgan.zip "models/*.param" "models/*.bin" -d app/src/main/assets/
+          ls -lh app/src/main/assets/models/
+          rm -f /tmp/realesrgan.zip
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: upscaler-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
